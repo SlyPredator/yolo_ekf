@@ -64,8 +64,11 @@ def get_vectorized_iou(preds, dets):
     return inter / (union + 1e-6)
 
 def run_multi_tracker(video_path, max_tracks=10):
-    model = YOLO("yolov8n.pt")
+    # model = YOLO("yolov8n.pt")
+    # model.export(format="openvino", imgsz=320)
+    model = YOLO("yolov8n_openvino_model/", task="detect")
     cap = cv2.VideoCapture(video_path)
+
     
     width, height = int(cap.get(3)), int(cap.get(4))
     fps = cap.get(cv2.CAP_PROP_FPS)
@@ -131,4 +134,4 @@ def run_multi_tracker(video_path, max_tracks=10):
     out.release()
     cv2.destroyAllWindows()
 
-run_multi_tracker("vid.mp4", max_tracks=2)
+run_multi_tracker("vid.mp4", max_tracks=5)
