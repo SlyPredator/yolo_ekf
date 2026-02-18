@@ -41,18 +41,29 @@ class SimpleEKF:
         self.x = self.x + np.dot(K, y)
         self.P = (np.eye(6) - np.dot(K, self.H)) @ self.P
 
-def get_iou(boxA, boxB):
-    def to_coords(b):
-        return [float(b[0]-b[2]/2), float(b[1]-b[3]/2), float(b[0]+b[2]/2), float(b[1]+b[3]/2)]
-    a, b = to_coords(boxA), to_coords(boxB)
-    xA, yA = max(a[0], b[0]), max(a[1], b[1])
-    xB, yB = min(a[2], b[2]), min(a[3], b[3])
-    interArea = max(0, xB - xA) * max(0, yB - yA)
-    areaA = (a[2]-a[0])*(a[3]-a[1])
-    areaB = (b[2]-b[0])*(b[3]-b[1])
-    return float(interArea) / float(areaA + areaB - interArea + 1e-6)
+def get_vectorized_iou(preds, dets):
+    """
+    preds: [M, 4] (x, y, w, h)
+    dets:  [N, 4] (x, y, w, h)
+    returns: [M, N] IoU matrix
+    """
+    p = np.stack([preds[:,0]-preds[:,2]/2, preds[:,1]-preds[:,3]/2, preds[:,0]+preds[:,2]/2, preds[:,1]+preds[:,3]/2], axis=-1)
+    d = np.stack([dets[:,0]-dets[:,2]/2, dets[:,1]-dets[:,3]/2, dets[:,0]+dets[:,2]/2, dets[:,1]+dets[:,3]/2], axis=-1)
 
-def run_multi_tracker(video_path):
+    xi1 = np.maximum(p[:, None, 0], d[None, :, 0])
+    yi1 = np.maximum(p[:, None, 1], d[None, :, 1])
+    xi2 = np.minimum(p[:, None, 2], d[None, :, 2])
+    yi2 = np.minimum(p[:, None, 3], d[None, :, 3])
+    
+    inter = np.maximum(0, xi2 - xi1) * np.maximum(0, yi2 - yi1)
+    
+    area_p = (p[:, 2] - p[:, 0]) * (p[:, 3] - p[:, 1])
+    area_d = (d[:, 2] - d[:, 0]) * (d[:, 3] - d[:, 1])
+    union = area_p[:, None] + area_d[None, :] - inter
+    
+    return inter / (union + 1e-6)
+
+def run_multi_tracker(video_path, max_tracks=10):
     model = YOLO("yolov8n.pt")
     cap = cv2.VideoCapture(video_path)
     
@@ -68,9 +79,10 @@ def run_multi_tracker(video_path):
         if not success: break
 
         for t in trackers.values(): t.predict()
-        
-        results = model(frame, verbose=False)[0]
+
+        results = model(frame, verbose=False, half=True)[0]
         detections = [box.xywh[0].cpu().numpy().flatten() for box in results.boxes if box.cls == 0]
+        detections = np.array(detections) if len(detections) > 0 else np.empty((0, 4))
 
         for det in detections:
             dx, dy, dw, dh = det
@@ -78,11 +90,8 @@ def run_multi_tracker(video_path):
 
         t_ids = list(trackers.keys())
         if len(detections) > 0 and len(t_ids) > 0:
-            cost_matrix = np.zeros((len(t_ids), len(detections)))
-            for i, tid in enumerate(t_ids):
-                pred = trackers[tid].x.flatten()
-                for j, det in enumerate(detections):
-                    cost_matrix[i, j] = 1.0 - get_iou([pred[0], pred[1], pred[4], pred[5]], det)
+            preds = np.array([[t.x[0,0], t.x[1,0], t.x[4,0], t.x[5,0]] for t in trackers.values()])
+            cost_matrix = 1.0 - get_vectorized_iou(preds, detections)
 
             row_ind, col_ind = linear_sum_assignment(cost_matrix)
             matched_indices = set()
@@ -90,17 +99,18 @@ def run_multi_tracker(video_path):
                 if cost_matrix[r, c] < 0.7:
                     trackers[t_ids[r]].update(detections[c])
                     matched_indices.add(c)
-            
+
             for j, det in enumerate(detections):
-                if j not in matched_indices:
+                if j not in matched_indices and len(trackers) < max_tracks:
                     trackers[next_id] = SimpleEKF(1/fps)
                     trackers[next_id].x[:2], trackers[next_id].x[4:] = det[:2].reshape(2,1), det[2:].reshape(2,1)
                     next_id += 1
         elif len(detections) > 0:
             for det in detections:
-                trackers[next_id] = SimpleEKF(1/fps)
-                trackers[next_id].x[:2], trackers[next_id].x[4:] = det[:2].reshape(2,1), det[2:].reshape(2,1)
-                next_id += 1
+                if len(trackers) < max_tracks:
+                    trackers[next_id] = SimpleEKF(1/fps)
+                    trackers[next_id].x[:2], trackers[next_id].x[4:] = det[:2].reshape(2,1), det[2:].reshape(2,1)
+                    next_id += 1
 
         to_delete = []
         for tid, t in trackers.items():
@@ -121,4 +131,4 @@ def run_multi_tracker(video_path):
     out.release()
     cv2.destroyAllWindows()
 
-run_multi_tracker("vid.mp4")
+run_multi_tracker("vid.mp4", max_tracks=5)
