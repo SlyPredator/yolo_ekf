@@ -72,7 +72,8 @@ def run_multi_tracker(video_path, max_tracks=10):
     
     width, height = int(cap.get(3)), int(cap.get(4))
     fps = cap.get(cv2.CAP_PROP_FPS)
-    out = cv2.VideoWriter('multi_tracking_final.mp4', cv2.VideoWriter_fourcc(*'mp4v'), fps, (width, height))
+    exp_vid = 'multi_tracking_final.mp4'
+    out = cv2.VideoWriter(exp_vid, cv2.VideoWriter_fourcc(*'mp4v'), fps, (width, height))
     
     trackers = {}
     next_id = 0
@@ -127,11 +128,12 @@ def run_multi_tracker(video_path, max_tracks=10):
         for tid in to_delete: del trackers[tid]
 
         out.write(frame)
-        cv2.imshow("Multi-Object EKF", frame)
-        if cv2.waitKey(1) & 0xFF == ord('q'): break
+        # cv2.imshow("Multi-Object EKF", frame)
+        # if cv2.waitKey(1) & 0xFF == ord('q'): break
 
     cap.release()
     out.release()
-    cv2.destroyAllWindows()
+    print(f"Processing done! Exported to {exp_vid}")
+    # cv2.destroyAllWindows()
 
 run_multi_tracker("vid.mp4", max_tracks=5)
