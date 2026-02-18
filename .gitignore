@@ -1,3 +1,4 @@
 .venv/
 *.mp4
 *.pt
+yolov8n_openvino_model/
