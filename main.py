@@ -80,7 +80,7 @@ def run_multi_tracker(video_path, max_tracks=10):
 
         for t in trackers.values(): t.predict()
 
-        results = model(frame, verbose=False, half=True)[0]
+        results = model(frame, imgsz=320, verbose=False)[0]
         detections = [box.xywh[0].cpu().numpy().flatten() for box in results.boxes if box.cls == 0]
         detections = np.array(detections) if len(detections) > 0 else np.empty((0, 4))
 
@@ -131,4 +131,4 @@ def run_multi_tracker(video_path, max_tracks=10):
     out.release()
     cv2.destroyAllWindows()
 
-run_multi_tracker("vid.mp4", max_tracks=5)
+run_multi_tracker("vid.mp4", max_tracks=2)
